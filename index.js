@@ -49,32 +49,23 @@ async function init() {
     );
   );
 }
-async function saveUser(user) {
-  await db.query(`
-    INSERT INTO users(id, username)
-    VALUES($1, $2)
-    ON CONFLICT(id)
-    DO UPDATE SET username = EXCLUDED.username
-  `, [user.id, user.username || null]);
-}
+async function init() {
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT)"
+  );
 
-async function setState(id, mode, receiver = null, replyTo = null) {
-  await db.query(`
-    INSERT INTO states(user_id, mode, receiver, reply_to)
-    VALUES($1, $2, $3, $4)
-    ON CONFLICT(user_id)
-    DO UPDATE SET
-      mode = EXCLUDED.mode,
-      receiver = EXCLUDED.receiver,
-      reply_to = EXCLUDED.reply_to
-  `, [id, mode, receiver, replyTo]);
-}
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS messages (id SERIAL PRIMARY KEY, sender BIGINT NOT NULL, receiver BIGINT NOT NULL, text TEXT NOT NULL, reply_to INTEGER, created_at TIMESTAMP DEFAULT NOW())"
+  );
 
-async function getState(id) {
-  const result = await db.query(
-    "SELECT * FROM states WHERE user_id = $1",
-    [id]
-  );
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS states (user_id BIGINT PRIMARY KEY, mode TEXT, receiver BIGINT, reply_to INTEGER)"
+  );
+
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS reveal_cooldowns (user_id BIGINT PRIMARY KEY, last_revealed_at TIMESTAMP DEFAULT NOW())"
+  );
+}
 
   return result.rows[0] || null;
 }
