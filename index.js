@@ -11,63 +11,35 @@ const db = new Pool({
 });
 
 async function init() {
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id BIGINT PRIMARY KEY,
-      username TEXT
-    )
-  `);
-
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS messages (
-      id SERIAL PRIMARY KEY,
-      sender BIGINT,
-      receiver BIGINT,
-      text TEXT,
-      created_at TIMESTAMP DEFAULT NOW()
-    )
-  `);
-
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS states (
-      user_id BIGINT PRIMARY KEY,
-      mode TEXT,
-      receiver BIGINT
-    )
-  `);
+  await db.query("CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT)");
+  await db.query("CREATE TABLE IF NOT EXISTS states (user_id BIGINT PRIMARY KEY, mode TEXT, receiver BIGINT)");
+  await db.query("CREATE TABLE IF NOT EXISTS messages (id SERIAL PRIMARY KEY, sender BIGINT, receiver BIGINT, text TEXT, created_at TIMESTAMP DEFAULT NOW())");
 }
 
 async function saveUser(user) {
   await db.query(
-    `INSERT INTO users(id, username)
-     VALUES($1, $2)
-     ON CONFLICT(id)
-     DO UPDATE SET username = $2`,
+    "INSERT INTO users(id, username) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET username=$2",
     [user.id, user.username || null]
   );
 }
 
 async function setState(id, mode, receiver) {
   await db.query(
-    `INSERT INTO states(user_id, mode, receiver)
-     VALUES($1, $2, $3)
-     ON CONFLICT(user_id)
-     DO UPDATE SET mode = $2, receiver = $3`,
+    "INSERT INTO states(user_id,mode,receiver) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET mode=$2, receiver=$3",
     [id, mode, receiver || null]
   );
 }
 
 async function getState(id) {
-  const result = await db.query(
-    "SELECT * FROM states WHERE user_id = $1",
+  const r = await db.query(
+    "SELECT * FROM states WHERE user_id=$1",
     [id]
   );
-
-  return result.rows[0] || null;
+  return r.rows[0] || null;
 }
 
 async function clearState(id) {
-  await db.query("DELETE FROM states WHERE user_id = $1", [id]);
+  await db.query("DELETE FROM states WHERE user_id=$1", [id]);
 }
 
 function menu() {
@@ -82,82 +54,66 @@ function menu() {
   };
 }
 
-bot.on("message", async (msg) => {
+bot.on("message", async function(msg) {
+  if (!msg.from || !msg.text) return;
+
+  const id = msg.from.id;
+  const text = msg.text.trim();
+
   try {
-    if (!msg.from || !msg.text) return;
-
-    const id = msg.from.id;
-    const text = msg.text.trim();
-
     await saveUser(msg.from);
 
-    // Старт и личная ссылка
+    if (text === "/cancel") {
+      await clearState(id);
+      return bot.sendMessage(id, "Действие отменено.", menu());
+    }
+
     if (text.startsWith("/start")) {
-      const parts = text.split(" ");
-      const payload = parts[1] || "";
+      const payload = text.split(" ")[1] || "";
 
       if (payload.startsWith("to_")) {
         const receiver = Number(payload.substring(3));
 
-        if (Number.isSafeInteger(receiver) && receiver > 0 && receiver !== id) {
-          await setState(id, "writing", receiver);
-
-          return bot.sendMessage(
-            id,
-            "Привет!  Напиши сообщение другу"
-          );
+        if (!Number.isSafeInteger(receiver) || receiver <= 0 || receiver === id) {
+          return bot.sendMessage(id, "Эта ссылка недействительна.", menu());
         }
+
+        await setState(id, "writing", receiver);
+        return bot.sendMessage(id, "Привет!  Напиши сообщение другу\n\nДля отмены напиши /cancel");
       }
 
       await clearState(id);
-
-      return bot.sendMessage(
-        id,
-        "Привет!  Напиши сообщение другу",
-        menu()
-      );
+      return bot.sendMessage(id, "Привет!  Напиши сообщение другу", menu());
     }
 
-    // Кнопка отправки
-    if (text === " Отправить сообщение") {
-      await setState(id, "username", null);
-
-      return bot.sendMessage(
-        id,
-        "Напиши username друга, например @username"
-      );
-    }
-
-    // Личная ссылка
     if (text === " Моя ссылка") {
       const me = await bot.getMe();
+      const link = "https://t.me/" + me.username + "?start=to_" + id;
 
-      return bot.sendMessage(
-        id,
-        "Твоя личная ссылка:\nhttps://t.me/" +
-        me.username +
-        "?start=to_" +
-        id,
-        menu()
-      );
+      return bot.sendMessage(id, "Твоя личная ссылка:\n" + link, menu());
+    }
+
+    if (text === " Отправить сообщение") {
+      await setState(id, "username", null);
+      return bot.sendMessage(id, "Напиши username друга, например @username\n\nДля отмены напиши /cancel");
     }
 
     const state = await getState(id);
 
-    // Поиск друга по username
     if (state && state.mode === "username") {
-      const username = text.replace("@", "").toLowerCase();
+      const username = text.replace(/^@/, "").toLowerCase();
+
+      if (!/^[a-z0-9_]{5,32}$/.test(username)) {
+        return bot.sendMessage(id, "Неправильный username. Попробуй ещё раз.");
+      }
 
       const result = await db.query(
-        "SELECT id FROM users WHERE LOWER(username) = $1",
+        "SELECT id FROM users WHERE LOWER(username)=$1",
         [username]
       );
 
-      if (result.rows.length === 0) {
-        return bot.sendMessage(
-          id,
-          "Не нашёл этого пользователя. Друг должен сначала открыть бота и нажать /start. Проверь username и попробуй снова."
-        );
+      if (!result.rows.length) {
+        return bot.sendMessage(id, "Пользователь не найден. Друг должен сначала открыть бота и нажать /start.");
       }
 
       const receiver = Number(result.rows[0].id);
@@ -167,23 +123,18 @@ bot.on("message", async (msg) => {
       }
 
       await setState(id, "writing", receiver);
-
-      return bot.sendMessage(
-        id,
-        "Нашёл друга!  Теперь напиши сообщение."
-      );
+      return bot.sendMessage(id, "Друг найден!  Теперь напиши сообщение.");
     }
 
-    // Отправка анонимного сообщения
     if (state && state.mode === "writing" && state.receiver) {
-      await db.query(
-        "INSERT INTO messages(sender, receiver, text) VALUES($1, $2, $3)",
-        [id, state.receiver, text]
-      );
-
       await bot.sendMessage(
         state.receiver,
         " Тебе пришло анонимное сообщение:\n\n" + text
+      );
+
+      await db.query(
+        "INSERT INTO messages(sender,receiver,text) VALUES($1,$2,$3)",
+        [id, state.receiver, text]
       );
 
       await clearState(id);
@@ -195,26 +146,31 @@ bot.on("message", async (msg) => {
       );
     }
 
-    // Повтор обычного сообщения
-    return bot.sendMessage(id, text, menu());
+    return bot.sendMessage(id, "Ты написал:\n" + text, menu());
 
   } catch (error) {
-    console.error("Ошибка:", error);
-
-    bot.sendMessage(
-      msg.chat.id,
-      "Произошла ошибка. Попробуй ещё раз."
-    );
+    console.error("MESSAGE ERROR:", error.message);
+    return bot.sendMessage(id, "Ошибка: " + error.message);
   }
 });
 
-// Запуск
+bot.on("polling_error", function(error) {
+  console.error("POLLING ERROR:", error.message);
+});
+
 async function start() {
-  await bot.deleteWebHook();
+  if (!process.env.BOT_TOKEN || !process.env.DATABASE_URL) {
+    throw new Error("Не заданы BOT_TOKEN или DATABASE_URL");
+  }
+
   await init();
+  await bot.deleteWebHook();
   await bot.startPolling();
 
-  console.log("Бот успешно запущен!");
+  console.log("BOT STARTED");
 }
 
-start().catch(console.error);
+start().catch(function(error) {
+  console.error("START ERROR:", error);
+  process.exit(1);
+});
