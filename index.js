@@ -49,15 +49,10 @@ bot.on("message", async (msg) => {
     const text = msg.text || "";
 
     await saveUser(msg.from);
-    
-if (text.startsWith("/start")) {
-  await bot.sendMessage(
-    id,
-    "Привет! 👋 Напиши сообщение другу",
-    menu()
-  );
-  return;
-}
+
+    if (text.startsWith("/start")) {
+      await bot.sendMessage(id, "Добро пожаловать! 👋", menu());
+      return;
     }
 
     if (text === "🔗 Моя ссылка") {
