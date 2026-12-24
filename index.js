@@ -61,7 +61,13 @@ bot.on("message", async (msg) => {
         menu()
       );
     }
-
+// КНОПКА ОТПРАВКИ
+if (text === "✉️ Отправить сообщение") {
+  return bot.sendMessage(
+    id,
+    "Чтобы отправить сообщение, перейди по личной ссылке друга."
+  );
+}
     // МОЯ ССЫЛКА
  function menu() {
   return {
