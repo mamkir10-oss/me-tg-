@@ -15,7 +15,6 @@ const db = new Pool({
 // ========================
 
 async function init() {
-async function init() {
   await db.query(
     CREATE TABLE IF NOT EXISTS users (
       id BIGINT PRIMARY KEY,
