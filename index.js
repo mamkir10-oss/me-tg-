@@ -8,33 +8,22 @@ const db = new Pool({
 });
 
 async function init() {
-db.run(`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY
-  )
-`);
-      id BIGINT PRIMARY KEY,
-      username TEXT,
-      created_at TIMESTAMP DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS messages (
-      id SERIAL PRIMARY KEY,
-      sender BIGINT,
-      receiver BIGINT,
-      text TEXT,
-      created_at TIMESTAMP DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS cooldowns (
-      user_id BIGINT PRIMARY KEY,
-      last_reveal TIMESTAMP
-    );
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT, created_at TIMESTAMP DEFAULT NOW())"
+  );
+
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS messages (id SERIAL PRIMARY KEY, sender BIGINT, receiver BIGINT, text TEXT, created_at TIMESTAMP DEFAULT NOW())"
+  );
+
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS cooldowns (user_id BIGINT PRIMARY KEY, last_reveal TIMESTAMP)"
   );
 }
 
 async function saveUser(user) {
   await db.query(
-    INSERT INTO users(id,username) VALUES($1,$2)
-     ON CONFLICT(id) DO UPDATE SET username=$2,
+    "INSERT INTO users(id,username) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET username=$2",
     [user.id, user.username || null]
   );
 }
@@ -55,24 +44,10 @@ bot.on("message", async msg => {
   try {
     const id = msg.from.id;
     const text = msg.text || "";
+
     await saveUser(msg.from);
 
     if (text.startsWith("/start")) {
-      const target = text.split(" ")[1];
-      if (target && target.startsWith("to_")) {
-        const receiver = Number(target.slice(3));
-        if (receiver !== id) {
-          await db.query(
-            "INSERT INTO users(id) VALUES($1) ON CONFLICT DO NOTHING",
-            [receiver]
-          );
-          await db.query(
-            "INSERT INTO messages(sender,receiver,text) VALUES($1,$2,$3)",
-            [id, receiver, "Новый анонимный диалог"]
-          );
-          await bot.sendMessage(receiver, "Тебе написали анонимно!");
-        }
-      }
       return bot.sendMessage(id, "Добро пожаловать! 👋", menu());
     }
 
@@ -85,7 +60,7 @@ bot.on("message", async msg => {
     }
 
     if (text === "✉️ Отправить сообщение") {
-      return bot.sendMessage(id, "Отправь @username получателя.");
+      return bot.sendMessage(id, "Напиши @username получателя.");
     }
 
   } catch (e) {
@@ -93,4 +68,6 @@ bot.on("message", async msg => {
   }
 });
 
-init().then(() => console.log("Бот запущен"));
+init()
+  .then(() => console.log("Бот запущен"))
+  .catch(console.error);
