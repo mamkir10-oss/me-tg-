@@ -1,148 +1,181 @@
+
 const TelegramBot = require("node-telegram-bot-api");
 
-const bot = new TelegramBot(process.env.BOT_TOKEN, {
-  polling: true
-});
+const TOKEN = process.env.BOT_TOKEN;
 
-// Временное хранение в памяти
+if (!TOKEN) {
+  throw new Error("Не найдена переменная BOT_TOKEN в Railway");
+}
+
+const bot = new TelegramBot(TOKEN, { polling: true });
+
 const users = new Map();
 const states = new Map();
 const messages = new Map();
 
-let nextMessageId = 1;
+let messageCounter = 1;
 
-function menu() {
-  return {
-    reply_markup: {
-      keyboard: [
-        ["🔗 Моя ссылка"]
-      ],
-      resize_keyboard: true
-    }
-  };
+const menu = {
+  reply_markup: {
+    keyboard: [
+      ["✉️ Отправить сообщение"],
+      ["🔗 Моя ссылка"],
+      ["⚠️ Сообщить о проблеме"]
+    ],
+    resize_keyboard: true
+  }
+};
+
+// Сохраняем пользователей, которые запускали бота
+function saveUser(user) {
+  if (user.username) {
+    users.set(user.username.toLowerCase(), user.id);
+  }
 }
 
-// СТАРТ
-bot.on("message", async (msg) => {
-  try {
-    if (!msg.from || !msg.text) return;
+// Команда /start
+bot.onText(/\/start(?:\s+(.*))?/, async (msg, match) => {
+  const id = msg.from.id;
+  const payload = match[1];
 
-    const id = String(msg.from.id);
-    const text = msg.text.trim();
+  saveUser(msg.from);
 
-    users.set(id, {
-      username: msg.from.username || null
-    });
+  if (payload && payload.startsWith("to_")) {
+    const receiverId = Number(payload.slice(3));
 
-    if (text.startsWith("/start")) {
-      const payload = text.split(" ")[1];
-
-      if (payload && payload.startsWith("to_")) {
-        const receiver = payload.substring(3);
-
-        if (receiver === id) {
-          return bot.sendMessage(id, "Нельзя написать самому себе.");
-        }
-
-        states.set(id, {
-          mode: "writing",
-          receiver: receiver
-        });
-
-        return bot.sendMessage(
-          id,
-          "Привет! 👋 Напиши анонимное сообщение."
-        );
-      }
-
+    if (!receiverId || receiverId === id) {
       return bot.sendMessage(
         id,
-        "Привет! 👋\n\nПолучи свою ссылку и отправляй её друзьям.",
-        menu()
+        "Нельзя отправить сообщение самому себе.",
+        menu
       );
     }
-// КНОПКА ОТПРАВКИ
-if (text === "✉️ Отправить сообщение") {
-  states.set(id, {
-    mode: "username"
-  });
 
-  return bot.sendMessage(
-    id,
-    "👤 Напиши username друга:\n\nНапример: @username"
-  );
-}
-    // МОЯ ССЫЛКА
- function menu() {
-  return {
-    reply_markup: {
-      keyboard: [
-        ["✉️ Отправить сообщение"],
-        ["🔗 Моя ссылка"]
-      ],
-      resize_keyboard: true
-    }
-  };
-}
-    const state = states.get(id);
-    if (state && state.mode === "username") {
-  const username = text.replace(/^@/, "").toLowerCase();
+    states.set(id, {
+      mode: "writing",
+      receiver: receiverId
+    });
 
-  const found = [...users.entries()].find(
-    ([userId, user]) =>
-      user.username &&
-      user.username.toLowerCase() === username
-  );
-
-  if (!found) {
     return bot.sendMessage(
       id,
-      "Не нашёл пользователя. Он должен сначала запустить бота."
+      "Привет! 👋\nНапиши анонимное сообщение другу.",
+      menu
     );
   }
 
-  if (found[0] === id) {
-    return bot.sendMessage(id, "Нельзя написать самому себе.");
-  }
-
-  states.set(id, {
-    mode: "writing",
-    receiver: found[0]
-  });
+  states.delete(id);
 
   return bot.sendMessage(
     id,
-    "✅ Пользователь найден! Теперь напиши сообщение."
+    "Привет! 👋\nДобро пожаловать в анонимный бот!",
+    menu
   );
-}  
-    // ОТПРАВКА ИЛИ ОТВЕТ
-    if (state && state.mode === "writing") {
-      const receiver = state.receiver;
+});
 
-      if (receiver === id) {
-        states.delete(id);
-        return bot.sendMessage(id, "Нельзя написать самому себе.");
-      }
+// Нажатия на кнопки и сообщения
+bot.on("message", async (msg) => {
+  if (!msg.text || msg.text.startsWith("/start")) return;
 
-      const messageId = nextMessageId++;
+  const id = msg.from.id;
+  const text = msg.text.trim();
 
-      messages.set(messageId, {
+  saveUser(msg.from);
+
+  // Моя ссылка
+  if (text === "🔗 Моя ссылка") {
+    states.delete(id);
+
+    try {
+      const me = await bot.getMe();
+      const link = `https://t.me/${me.username}?start=to_${id}`;
+
+      return bot.sendMessage(
+        id,
+        `Твоя личная ссылка:\n${link}\n\nОтправь её другу, чтобы он мог написать тебе анонимно.`,
+        menu
+      );
+    } catch (error) {
+      console.error(error);
+      return bot.sendMessage(id, "Не удалось создать ссылку.", menu);
+    }
+  }
+
+  // Сообщить о проблеме
+  if (text === "⚠️ Сообщить о проблеме") {
+    states.delete(id);
+
+    return bot.sendMessage(
+      id,
+      "Если возникла проблема, напиши владельцу бота:\n@S1nvj\nhttps://t.me/S1nvj",
+      menu
+    );
+  }
+
+  // Отправить сообщение
+  if (text === "✉️ Отправить сообщение") {
+    states.set(id, { mode: "username" });
+
+    return bot.sendMessage(
+      id,
+      "Напиши username друга (например @username).\n\nИли перейди по личной ссылке друга — бот предложит написать ему сообщение.",
+      menu
+    );
+  }
+
+  const state = states.get(id);
+
+  // Поиск друга по username
+  if (state && state.mode === "username") {
+    const username = text.replace("@", "").toLowerCase();
+    const receiverId = users.get(username);
+
+    if (!receiverId) {
+      return bot.sendMessage(
+        id,
+        "Не нашёл этого пользователя 😕\n\nДруг должен хотя бы один раз запустить бота. Попробуй ещё раз или используй его личную ссылку.",
+        menu
+      );
+    }
+
+    if (receiverId === id) {
+      return bot.sendMessage(id, "Нельзя написать самому себе.", menu);
+    }
+
+    states.set(id, {
+      mode: "writing",
+      receiver: receiverId
+    });
+
+    return bot.sendMessage(
+      id,
+      "Теперь напиши сообщение. Оно будет отправлено анонимно.",
+      menu
+    );
+  }
+
+  // Отправка анонимного сообщения
+  if (state && state.mode === "writing") {
+    const receiverId = state.receiver;
+
+    try {
+      const currentMessageId = messageCounter++;
+
+      messages.set(currentMessageId, {
         sender: id,
-        receiver: receiver,
-        text: text
+        receiver: receiverId
       });
 
       await bot.sendMessage(
-        receiver,
-        "✉️ Новое анонимное сообщение:\n\n" + text,
+        receiverId,
+        `💌 Тебе пришло анонимное сообщение:\n\n${text}`,
         {
           reply_markup: {
-            inline_keyboard: [
-              [{
+            inline_keyboard: [[
+              {
                 text: "↩️ Ответить",
-                callback_data: "reply_" + messageId
-              }]
-            ]
+                callback_data: `reply_${currentMessageId}`
+              }
+            ]]
           }
         }
       );
@@ -152,53 +185,57 @@ if (text === "✉️ Отправить сообщение") {
       return bot.sendMessage(
         id,
         "✅ Сообщение отправлено!",
-        menu()
+        menu
       );
-    }
-
-    return bot.sendMessage(id, text, menu());
-
-  } catch (error) {
-    console.error(error);
-    bot.sendMessage(msg.chat.id, "Ошибка отправки.");
-  }
-});
-
-// ОТВЕТЫ
-bot.on("callback_query", async (query) => {
-  try {
-    const id = String(query.from.id);
-    const data = query.data || "";
-
-    if (data.startsWith("reply_")) {
-      const messageId = Number(data.substring(6));
-      const original = messages.get(messageId);
-
-      if (!original || original.receiver !== id) {
-        return bot.answerCallbackQuery(query.id, {
-          text: "Сообщение не найдено."
-        });
-      }
-
-      states.set(id, {
-        mode: "writing",
-        receiver: original.sender
-      });
-
-      await bot.answerCallbackQuery(query.id);
+    } catch (error) {
+      console.error(error);
 
       return bot.sendMessage(
         id,
-        "↩️ Напиши свой ответ. Он будет отправлен анонимно."
+        "Не удалось отправить сообщение. Возможно, друг ещё не запускал бота.",
+        menu
       );
     }
-
-    await bot.answerCallbackQuery(query.id);
-
-  } catch (error) {
-    console.error(error);
-    await bot.answerCallbackQuery(query.id).catch(() => {});
   }
+
+  // Не повторяем обычные сообщения
+  return bot.sendMessage(
+    id,
+    "Выбери действие в меню 👇",
+    menu
+  );
 });
 
-console.log("Бот запускается...");
+// Ответ на анонимное сообщение
+bot.on("callback_query", async (query) => {
+  const id = query.from.id;
+  const data = query.data;
+
+  if (!data || !data.startsWith("reply_")) return;
+
+  const originalId = Number(data.slice(6));
+  const original = messages.get(originalId);
+
+  await bot.answerCallbackQuery(query.id);
+
+  if (!original || original.receiver !== id) {
+    return bot.sendMessage(id, "Не удалось найти это сообщение.", menu);
+  }
+
+  states.set(id, {
+    mode: "writing",
+    receiver: original.sender
+  });
+
+  return bot.sendMessage(
+    id,
+    "Напиши ответ. Он будет отправлен собеседнику.",
+    menu
+  );
+});
+
+bot.on("polling_error", (error) => {
+  console.error("Ошибка Telegram:", error.message);
+});
+
+console.log("Бот запущен!");
