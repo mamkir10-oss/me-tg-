@@ -85,7 +85,36 @@ if (text === "✉️ Отправить сообщение") {
   };
 }
     const state = states.get(id);
+    if (state && state.mode === "username") {
+  const username = text.replace(/^@/, "").toLowerCase();
 
+  const found = [...users.entries()].find(
+    ([userId, user]) =>
+      user.username &&
+      user.username.toLowerCase() === username
+  );
+
+  if (!found) {
+    return bot.sendMessage(
+      id,
+      "Не нашёл пользователя. Он должен сначала запустить бота."
+    );
+  }
+
+  if (found[0] === id) {
+    return bot.sendMessage(id, "Нельзя написать самому себе.");
+  }
+
+  states.set(id, {
+    mode: "writing",
+    receiver: found[0]
+  });
+
+  return bot.sendMessage(
+    id,
+    "✅ Пользователь найден! Теперь напиши сообщение."
+  );
+}  
     // ОТПРАВКА ИЛИ ОТВЕТ
     if (state && state.mode === "writing") {
       const receiver = state.receiver;
