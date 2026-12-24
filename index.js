@@ -8,8 +8,11 @@ const db = new Pool({
 });
 
 async function init() {
-  await db.query(
-    CREATE TABLE IF NOT EXISTS users (
+db.run(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY
+  )
+`);
       id BIGINT PRIMARY KEY,
       username TEXT,
       created_at TIMESTAMP DEFAULT NOW()
