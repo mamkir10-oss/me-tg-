@@ -19,7 +19,7 @@ async function init() {
     CREATE TABLE IF NOT EXISTS users (
       id BIGINT PRIMARY KEY,
       username TEXT
-    );
+    )
   );
 
   await db.query(
@@ -30,7 +30,7 @@ async function init() {
       text TEXT NOT NULL,
       reply_to INTEGER,
       created_at TIMESTAMP DEFAULT NOW()
-    );
+    )
   );
 
   await db.query(
@@ -39,14 +39,14 @@ async function init() {
       mode TEXT,
       receiver BIGINT,
       reply_to INTEGER
-    );
+    )
   );
 
   await db.query(
     CREATE TABLE IF NOT EXISTS reveal_cooldowns (
       user_id BIGINT PRIMARY KEY,
       last_revealed_at TIMESTAMP DEFAULT NOW()
-    );
+    )
   );
 }
 async function init() {
