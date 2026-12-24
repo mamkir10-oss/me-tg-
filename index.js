@@ -1,7 +1,10 @@
 const TelegramBot = require("node-telegram-bot-api");
 const { Pool } = require("pg");
 
-const bot = new TelegramBot(process.env.BOT_TOKEN, { polling: true });
+const bot = new TelegramBot(process.env.BOT_TOKEN, {
+  polling: true
+});
+
 const db = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false }
@@ -9,7 +12,7 @@ const db = new Pool({
 
 async function init() {
   await db.query(
-    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT, created_at TIMESTAMP DEFAULT NOW())"
+    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT)"
   );
 
   await db.query(
@@ -23,7 +26,7 @@ async function init() {
 
 async function saveUser(user) {
   await db.query(
-    "INSERT INTO users(id,username) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET username=$2",
+    "INSERT INTO users(id, username) VALUES($1, $2) ON CONFLICT(id) DO UPDATE SET username = $2",
     [user.id, user.username || null]
   );
 }
@@ -40,7 +43,7 @@ function menu() {
   };
 }
 
-bot.on("message", async msg => {
+bot.on("message", async (msg) => {
   try {
     const id = msg.from.id;
     const text = msg.text || "";
@@ -48,26 +51,33 @@ bot.on("message", async msg => {
     await saveUser(msg.from);
 
     if (text.startsWith("/start")) {
-      return bot.sendMessage(id, "Добро пожаловать! 👋", menu());
+      await bot.sendMessage(id, "Добро пожаловать! 👋", menu());
+      return;
     }
 
     if (text === "🔗 Моя ссылка") {
       const me = await bot.getMe();
-      return bot.sendMessage(
+
+      await bot.sendMessage(
         id,
-      Твоя личная ссылка:\nhttps://t.me/${me.username}?start=to_${id}
+        "Твоя личная ссылка:\nhttps://t.me/" +
+          me.username +
+          "?start=to_" +
+          id
       );
+      return;
     }
 
     if (text === "✉️ Отправить сообщение") {
-      return bot.sendMessage(id, "Напиши @username получателя.");
+      await bot.sendMessage(id, "Напиши @username получателя.");
+      return;
     }
 
   } catch (e) {
-    console.error(e);
+    console.error("Ошибка:", e);
   }
 });
 
 init()
   .then(() => console.log("Бот запущен"))
-  .catch(console.error);
+  .catch((e) => console.error("Ошибка базы:", e));
