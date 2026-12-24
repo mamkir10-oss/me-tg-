@@ -1,207 +1,83 @@
 const TelegramBot = require("node-telegram-bot-api");
-const Database = require("better-sqlite3");
+const { Pool } = require("pg");
 
-const TOKEN = process.env.BOT_TOKEN;
-
-if (!TOKEN) {
-  throw new Error("Не найден BOT_TOKEN в Railway Variables");
-}
-
-const bot = new TelegramBot(TOKEN, { polling: true });
-const db = new Database("/data/bot.db");
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  username TEXT,
-  name TEXT
-);
-
-CREATE TABLE IF NOT EXISTS messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  sender TEXT,
-  recipient TEXT,
-  text TEXT,
-  date INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS reveals (
-  user_id TEXT PRIMARY KEY,
-  last_reveal INTEGER
-);
-`);
-
-const mainKeyboard = {
-  reply_markup: {
-    keyboard: [
-      [" Написать по username"],
-      [" Моя ссылка"]
-    ],
-    resize_keyboard: true
-  }
-};
-
-function saveUser(user) {
-  db.prepare(`
-    INSERT INTO users (id, username, name)
-    VALUES (?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-    username=excluded.username,
-    name=excluded.name
-  `).run(
-    String(user.id),
-    user.username || "",
-    user.first_name || ""
-  );
-}
-
-function findUser(username) {
-  return db.prepare(
-    "SELECT id FROM users WHERE lower(username)=lower(?)"
-  ).get(username.replace("@", ""));
-}
-
-function send(chat, text, options = {}) {
-  bot.sendMessage(chat, text, options).catch(console.error);
-}
-
-function deliver(sender, recipient, text) {
-  const result = db.prepare(`
-    INSERT INTO messages (sender, recipient, text, date)
-    VALUES (?, ?, ?, ?)
-  `).run(sender, recipient, text, Date.now());
-
-  send(recipient,
-    " Тебе пришло анонимное сообщение:\n\n" + text,
-    {
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: " Ответить", callback_data: "reply:" + result.lastInsertRowid }],
-          [{ text: " Раскрыть отправителя", callback_data: "reveal:" + result.lastInsertRowid }]
-        ]
-      }
-    }
-  );
-}
-
-const states = new Map();
-
-bot.onText(/\/start(?:\s+(.+))?/, (msg, match) => {
-  const chat = String(msg.chat.id);
-  const payload = match[1];
-
-  saveUser(msg.from);
-
-  send(chat,
-    "Привет! \n\nДобро пожаловать в анонимный бот.",
-    mainKeyboard
-  );
-
-  if (payload && payload !== chat) {
-    states.set(chat, { type: "send", recipient: payload });
-    send(chat, "Напиши анонимное сообщение.");
-  }
+const bot = new TelegramBot(process.env.BOT_TOKEN, {
+  polling: true
 });
 
-bot.on("message", msg => {
-  if (!msg.text || msg.text.startsWith("/start")) return;
-
-  const chat = String(msg.chat.id);
-  saveUser(msg.from);
-
-  const text = msg.text;
-  const state = states.get(chat);
-
-  if (text === " Написать по username") {
-    states.set(chat, { type: "username" });
-    return send(chat, "Введи username получателя, например @username.");
-  }
-
-  if (text === " Моя ссылка") {
-    return send(chat,
-      "Твоя личная ссылка:\nhttps://t.me/" +
-      bot.options.username + "?start=" + chat
-    );
-  }
-
-  if (state?.type === "username") {
-    const recipient = findUser(text);
-
-    if (!recipient) {
-      return send(chat,
-        "Пользователь не найден. Он должен сначала запустить бота."
-      );
-    }
-
-    if (recipient.id === chat) {
-      return send(chat, "Нельзя отправить сообщение самому себе.");
-    }
-
-    states.set(chat, { type: "send", recipient: recipient.id });
-    return send(chat, "Теперь напиши сообщение.");
-  }
-
-  if (state?.type === "send" || state?.type === "reply") {
-    deliver(chat, state.recipient, text);
-    states.delete(chat);
-    return send(chat, " Сообщение отправлено!", mainKeyboard);
-  }
-
-  send(chat, "Выбери действие в меню.", mainKeyboard);
+const db = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
 });
 
-bot.on("callback_query", query => {
-  const chat = String(query.message.chat.id);
-  const [action, id] = query.data.split(":");
+async function init() {
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, username TEXT)"
+  );
 
-  const message = db.prepare(
-    "SELECT * FROM messages WHERE id=?"
-  ).get(id);
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS messages (id SERIAL PRIMARY KEY, sender BIGINT, receiver BIGINT, text TEXT, created_at TIMESTAMP DEFAULT NOW())"
+  );
 
-  if (!message || message.recipient !== chat) {
-    return bot.answerCallbackQuery(query.id, {
-      text: "Сообщение недоступно."
-    });
-  }
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS cooldowns (user_id BIGINT PRIMARY KEY, last_reveal TIMESTAMP)"
+  );
+}
 
-  if (action === "reply") {
-    states.set(chat, { type: "reply", recipient: message.sender });
-    send(chat, "Напиши ответ.");
-  }
+async function saveUser(user) {
+  await db.query(
+    "INSERT INTO users(id, username) VALUES($1, $2) ON CONFLICT(id) DO UPDATE SET username = $2",
+    [user.id, user.username || null]
+  );
+}
 
-  if (action === "reveal") {
-    const now = Date.now();
-    const previous = db.prepare(
-      "SELECT last_reveal FROM reveals WHERE user_id=?"
-    ).get(chat);
+function menu() {
+  return {
+    reply_markup: {
+      keyboard: [
+        ["✉️ Отправить сообщение"],
+        ["🔗 Моя ссылка"]
+      ],
+      resize_keyboard: true
+    }
+  };
+}
 
-    const cooldown = 3 * 60 * 60 * 1000;
+bot.on("message", async (msg) => {
+  try {
+    const id = msg.from.id;
+    const text = msg.text || "";
 
-    if (previous && now - previous.last_reveal < cooldown) {
-      const minutes = Math.ceil(
-        (cooldown - (now - previous.last_reveal)) / 60000
-      );
-      send(chat, "Повторное раскрытие доступно через " + minutes + " мин.");
-    } else {
-      db.prepare(`
-        INSERT INTO reveals (user_id, last_reveal)
-        VALUES (?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET last_reveal=excluded.last_reveal
-      `).run(chat, now);
+    await saveUser(msg.from);
 
-      const user = db.prepare(
-        "SELECT * FROM users WHERE id=?"
-      ).get(message.sender);
+    if (text.startsWith("/start")) {
+      await bot.sendMessage(id, "Добро пожаловать! 👋", menu());
+      return;
+    }
 
-      send(chat,
-        " Отправитель: " +
-        (user?.name || "Неизвестен") +
-        (user?.username ? " (@" + user.username + ")" : "")
-      );
-    }
-  }
+    if (text === "🔗 Моя ссылка") {
+      const me = await bot.getMe();
 
-  bot.answerCallbackQuery(query.id);
+      await bot.sendMessage(
+        id,
+        "Твоя личная ссылка:\nhttps://t.me/" +
+          me.username +
+          "?start=to_" +
+          id
+      );
+      return;
+    }
+
+    if (text === "✉️ Отправить сообщение") {
+      await bot.sendMessage(id, "Напиши @username получателя.");
+      return;
+    }
+
+  } catch (e) {
+    console.error("Ошибка:", e);
+  }
 });
 
-console.log("Telegram bot started!");
+init()
+  .then(() => console.log("Бот запущен"))
+  .catch((e) => console.error("Ошибка базы:", e));
