@@ -15,51 +15,41 @@ const db = new Pool({
 // ========================
 
 async function init() {
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id BIGINT PRIMARY KEY,
-      username TEXT
-    )
-  `);
+async function init() {
+  await db.query(
+    CREATE TABLE IF NOT EXISTS users (
+      id BIGINT PRIMARY KEY,
+      username TEXT
+    );
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS messages (
-      id SERIAL PRIMARY KEY,
-      sender BIGINT NOT NULL,
-      receiver BIGINT NOT NULL,
-      text TEXT NOT NULL,
-      reply_to INTEGER,
-      created_at TIMESTAMP DEFAULT NOW()
-    )
-  `);
+  await db.query(
+    CREATE TABLE IF NOT EXISTS messages (
+      id SERIAL PRIMARY KEY,
+      sender BIGINT NOT NULL,
+      receiver BIGINT NOT NULL,
+      text TEXT NOT NULL,
+      reply_to INTEGER,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+  );
 
-  await db.query(`
-    ALTER TABLE messages
-    ADD COLUMN IF NOT EXISTS reply_to INTEGER
-  `);
+  await db.query(
+    CREATE TABLE IF NOT EXISTS states (
+      user_id BIGINT PRIMARY KEY,
+      mode TEXT,
+      receiver BIGINT,
+      reply_to INTEGER
+    );
+  );
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS states (
-      user_id BIGINT PRIMARY KEY,
-      mode TEXT,
-      receiver BIGINT,
-      reply_to INTEGER
-    )
-  `);
-
-  await db.query(`
-    ALTER TABLE states
-    ADD COLUMN IF NOT EXISTS reply_to INTEGER
-  `);
-
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS reveal_cooldowns (
-      user_id BIGINT PRIMARY KEY,
-      last_revealed_at TIMESTAMP DEFAULT NOW()
-    )
-  `);
+  await db.query(
+    CREATE TABLE IF NOT EXISTS reveal_cooldowns (
+      user_id BIGINT PRIMARY KEY,
+      last_revealed_at TIMESTAMP DEFAULT NOW()
+    );
+  );
 }
-
 async function saveUser(user) {
   await db.query(`
     INSERT INTO users(id, username)
