@@ -63,9 +63,13 @@ bot.on("message", async (msg) => {
     }
 // КНОПКА ОТПРАВКИ
 if (text === "✉️ Отправить сообщение") {
+  states.set(id, {
+    mode: "username"
+  });
+
   return bot.sendMessage(
     id,
-    "Чтобы отправить сообщение, перейди по личной ссылке друга."
+    "👤 Напиши username друга:\n\nНапример: @username"
   );
 }
     // МОЯ ССЫЛКА
