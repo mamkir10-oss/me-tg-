@@ -55,7 +55,7 @@ bot.on("message", async msg => {
       const me = await bot.getMe();
       return bot.sendMessage(
         id,
-        Твоя личная ссылка:\nhttps://t.me/${me.username}?start=to_${id}
+      Твоя личная ссылка:\nhttps://t.me/${me.username}?start=to_${id}
       );
     }
 
