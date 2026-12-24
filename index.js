@@ -63,17 +63,17 @@ bot.on("message", async (msg) => {
     }
 
     // МОЯ ССЫЛКА
-    if (text === "🔗 Моя ссылка") {
-      const me = await bot.getMe();
-
-      return bot.sendMessage(
-        id,
-        "🔗 Твоя личная ссылка:\n\nhttps://t.me/" +
-        me.username + "?start=to_" + id,
-        menu()
-      );
+ function menu() {
+  return {
+    reply_markup: {
+      keyboard: [
+        ["✉️ Отправить сообщение"],
+        ["🔗 Моя ссылка"]
+      ],
+      resize_keyboard: true
     }
-
+  };
+}
     const state = states.get(id);
 
     // ОТПРАВКА ИЛИ ОТВЕТ
