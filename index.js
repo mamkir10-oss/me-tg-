@@ -1,4 +1,3 @@
-
 const TelegramBot = require("node-telegram-bot-api");
 
 const TOKEN = process.env.BOT_TOKEN;
@@ -29,7 +28,7 @@ const menu = {
 };
 
 // --------------------
-// АНОНИМНЫЕ СООБЩЕНИЯ
+// ПОЛЬЗОВАТЕЛИ
 // --------------------
 
 function saveUser(user) {
@@ -37,6 +36,10 @@ function saveUser(user) {
     users.set(user.username.toLowerCase(), user.id);
   }
 }
+
+// --------------------
+// СТАРТ И ЛИЧНЫЕ ССЫЛКИ
+// --------------------
 
 bot.onText(/\/start(?:\s+(.*))?/, async (msg, match) => {
   const id = msg.from.id;
@@ -48,7 +51,11 @@ bot.onText(/\/start(?:\s+(.*))?/, async (msg, match) => {
     const receiverId = Number(payload.slice(3));
 
     if (!receiverId || receiverId === id) {
-      return bot.sendMessage(id, "Нельзя отправить сообщение самому себе.", menu);
+      return bot.sendMessage(
+        id,
+        "Нельзя отправить сообщение самому себе.",
+        menu
+      );
     }
 
     states.set(id, {
@@ -58,7 +65,7 @@ bot.onText(/\/start(?:\s+(.*))?/, async (msg, match) => {
 
     return bot.sendMessage(
       id,
-      "Привет! 👋\nНапиши анонимное сообщение другу.",
+      "Привет! 👋\n\nТы можешь отправить другу анонимное сообщение.\n\nНапиши текст или отправь фото, видео, стикер либо видеосообщение (кружок).\n\nТвою личность получатель не увидит. ❤️",
       menu
     );
   }
@@ -67,20 +74,72 @@ bot.onText(/\/start(?:\s+(.*))?/, async (msg, match) => {
 
   return bot.sendMessage(
     id,
-    "Привет! 👋\nДобро пожаловать в анонимный бот!",
+    "Привет! 👋\nДобро пожаловать в анонимный бот!\n\nВыбери действие в меню.",
     menu
   );
 });
 
+// --------------------
+// ОТПРАВКА АНОНИМНЫХ СООБЩЕНИЙ
+// --------------------
+
+async function sendAnonymousMessage(msg, receiverId) {
+  const senderId = msg.from.id;
+  const currentMessageId = messageCounter++;
+
+  try {
+    await bot.copyMessage(
+      receiverId,
+      senderId,
+      msg.message_id,
+      {
+        reply_markup: {
+          inline_keyboard: [[
+            {
+              text: "↩️ Ответить",
+              callback_data: `reply_${currentMessageId}`
+            }
+          ]]
+        }
+      }
+    );
+
+    messages.set(currentMessageId, {
+      sender: senderId,
+      receiver: receiverId
+    });
+
+    states.delete(senderId);
+
+    return bot.sendMessage(
+      senderId,
+      "✅ Твоё анонимное сообщение отправлено!",
+      menu
+    );
+  } catch (error) {
+    console.error("Ошибка отправки:", error.message);
+
+    return bot.sendMessage(
+      senderId,
+      "Не удалось отправить сообщение 😕\n\nВозможно, получатель ещё не запускал бота или запретил сообщения.",
+      menu
+    );
+  }
+}
+
+// --------------------
+// ОБРАБОТКА СООБЩЕНИЙ И КНОПОК
+// --------------------
+
 bot.on("message", async (msg) => {
-  if (!msg.text || msg.text.startsWith("/start")) return;
+  if (msg.text && msg.text.startsWith("/start")) return;
 
   const id = msg.from.id;
-  const text = msg.text.trim();
+  const text = msg.text ? msg.text.trim() : "";
 
   saveUser(msg.from);
 
-  // Моя ссылка
+  // МОЯ ССЫЛКА
   if (text === "🔗 Моя ссылка") {
     states.delete(id);
 
@@ -90,7 +149,7 @@ bot.on("message", async (msg) => {
 
       return bot.sendMessage(
         id,
-        `Твоя личная ссылка:\n${link}\n\nОтправь её другу, чтобы он мог написать тебе анонимно.`,
+        `Вот твоя ссылка на анонимные сообщения 👇\n\n🔗 ${link}\n\nПрикрепляй её в своих социальных сетях, чтобы люди могли отправлять тебе анонимные сообщения!`,
         menu
       );
     } catch (error) {
@@ -99,7 +158,7 @@ bot.on("message", async (msg) => {
     }
   }
 
-  // Сообщить о проблеме
+  // СООБЩИТЬ О ПРОБЛЕМЕ
   if (text === "⚠️ Сообщить о проблеме") {
     states.delete(id);
 
@@ -110,28 +169,36 @@ bot.on("message", async (msg) => {
     );
   }
 
-  // Начать игру
+  // ИГРА
   if (text === "🎮 Играть") {
     states.delete(id);
     return startGame(id);
   }
 
-  // Отправить сообщение
+  // ОТПРАВИТЬ СООБЩЕНИЕ
   if (text === "✉️ Отправить сообщение") {
     states.set(id, { mode: "username" });
 
     return bot.sendMessage(
       id,
-      "Напиши username друга (например @username).\n\nИли перейди по личной ссылке друга — бот предложит написать ему сообщение.",
+      "Напиши username друга (например @username).\n\nИли перейди по личной ссылке друга и отправь ему текст, фото, видео, стикер или кружок.",
       menu
     );
   }
 
   const state = states.get(id);
 
-  // Поиск друга по username
+  // ПОИСК ПО USERNAME
   if (state && state.mode === "username") {
-    const username = text.replace("@", "").toLowerCase();
+    if (!text) {
+      return bot.sendMessage(
+        id,
+        "Сначала напиши username друга, например @username.",
+        menu
+      );
+    }
+
+    const username = text.replace(/^@/, "").toLowerCase();
     const receiverId = users.get(username);
 
     if (!receiverId) {
@@ -153,53 +220,21 @@ bot.on("message", async (msg) => {
 
     return bot.sendMessage(
       id,
-      "Теперь напиши сообщение. Оно будет отправлено анонимно.",
+      "Теперь отправь сообщение другу.\n\nМожно написать текст или отправить фото, видео, стикер либо кружок.",
       menu
     );
   }
 
-  // Отправка анонимного сообщения
+  // ОТПРАВКА ТЕКСТА ИЛИ МЕДИА
   if (state && state.mode === "writing") {
-    const receiverId = state.receiver;
-
-    try {
-      const currentMessageId = messageCounter++;
-
-      messages.set(currentMessageId, {
-        sender: id,
-        receiver: receiverId
-      });
-
-      await bot.sendMessage(
-        receiverId,
-        `💌 Тебе пришло анонимное сообщение:\n\n${text}`,
-        {
-          reply_markup: {
-            inline_keyboard: [[
-              {
-                text: "↩️ Ответить",
-                callback_data: `reply_${currentMessageId}`
-              }
-            ]]
-          }
-        }
-      );
-
-      states.delete(id);
-
-      return bot.sendMessage(id, "✅ Сообщение отправлено!", menu);
-    } catch (error) {
-      console.error(error);
-
-      return bot.sendMessage(
-        id,
-        "Не удалось отправить сообщение. Возможно, друг ещё не запускал бота.",
-        menu
-      );
-    }
+    return sendAnonymousMessage(msg, state.receiver);
   }
 
-  return bot.sendMessage(id, "Выбери действие в меню 👇", menu);
+  return bot.sendMessage(
+    id,
+    "Выбери действие в меню 👇",
+    menu
+  );
 });
 
 // --------------------
@@ -218,10 +253,12 @@ const WIN_LINES = [
 ];
 
 function checkWinner(board) {
-  for (const line of WIN_LINES) {
-    const [a, b, c] = line;
-
-    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+  for (const [a, b, c] of WIN_LINES) {
+    if (
+      board[a] &&
+      board[a] === board[b] &&
+      board[a] === board[c]
+    ) {
       return board[a];
     }
   }
@@ -245,25 +282,20 @@ function findWinningMove(board, symbol) {
 }
 
 function botMove(board) {
-  // Сначала бот пытается выиграть
   let move = findWinningMove(board, "O");
   if (move !== null) return move;
 
-  // Если игрок может выиграть — блокируем
   move = findWinningMove(board, "X");
   if (move !== null) return move;
 
-  // Берём центр
   if (board[4] === null) return 4;
 
-  // Затем углы
   const corners = [0, 2, 6, 8].filter(i => board[i] === null);
 
   if (corners.length) {
     return corners[Math.floor(Math.random() * corners.length)];
   }
 
-  // Иначе случайная свободная клетка
   const free = board
     .map((cell, index) => cell === null ? index : null)
     .filter(index => index !== null);
@@ -321,26 +353,28 @@ async function startGame(id, messageId = null) {
 
   games.set(id, board);
 
-  const options = {
-    reply_markup: gameKeyboard(board)
-  };
-
   if (messageId) {
     return bot.editMessageText(
       gameText(board),
       {
         chat_id: id,
         message_id: messageId,
-        ...options
+        reply_markup: gameKeyboard(board)
       }
     );
   }
 
-  return bot.sendMessage(id, gameText(board), options);
+  return bot.sendMessage(
+    id,
+    gameText(board),
+    {
+      reply_markup: gameKeyboard(board)
+    }
+  );
 }
 
 // --------------------
-// ОБРАБОТКА ИГРОВЫХ КНОПОК
+// КНОПКИ ИГРЫ И ОТВЕТЫ
 // --------------------
 
 bot.on("callback_query", async (query) => {
@@ -348,17 +382,20 @@ bot.on("callback_query", async (query) => {
   const data = query.data;
   const messageId = query.message.message_id;
 
+  // ЗАНЯТАЯ КЛЕТКА
   if (data === "ttt_used") {
     return bot.answerCallbackQuery(query.id, {
       text: "Эта клетка уже занята!"
     });
   }
 
+  // НОВАЯ ИГРА
   if (data === "ttt_new") {
     await bot.answerCallbackQuery(query.id);
     return startGame(id, messageId);
   }
 
+  // ВЫХОД ИЗ ИГРЫ
   if (data === "ttt_exit") {
     games.delete(id);
     await bot.answerCallbackQuery(query.id);
@@ -372,14 +409,14 @@ bot.on("callback_query", async (query) => {
     );
   }
 
+  // ХОД В ИГРЕ
   if (data.startsWith("ttt_")) {
     const board = games.get(id);
 
     if (!board) {
-      await bot.answerCallbackQuery(query.id, {
+      return bot.answerCallbackQuery(query.id, {
         text: "Начни новую игру!"
       });
-      return;
     }
 
     const index = Number(data.slice(4));
@@ -396,7 +433,6 @@ bot.on("callback_query", async (query) => {
 
     await bot.answerCallbackQuery(query.id);
 
-    // Ход игрока
     board[index] = "X";
 
     let result = checkWinner(board);
@@ -427,7 +463,6 @@ bot.on("callback_query", async (query) => {
       );
     }
 
-    // Ход бота
     const computerMove = botMove(board);
     board[computerMove] = "O";
 
@@ -460,7 +495,7 @@ bot.on("callback_query", async (query) => {
     }
 
     return bot.editMessageText(
-      gameText(board, "Твой ход! Ты играешь за ❌"),
+      gameText(board),
       {
         chat_id: id,
         message_id: messageId,
@@ -469,7 +504,7 @@ bot.on("callback_query", async (query) => {
     );
   }
 
-  // Ответ на анонимное сообщение
+  // ОТВЕТ НА АНОНИМНОЕ СООБЩЕНИЕ
   if (data && data.startsWith("reply_")) {
     const originalId = Number(data.slice(6));
     const original = messages.get(originalId);
@@ -477,7 +512,11 @@ bot.on("callback_query", async (query) => {
     await bot.answerCallbackQuery(query.id);
 
     if (!original || original.receiver !== id) {
-      return bot.sendMessage(id, "Не удалось найти это сообщение.", menu);
+      return bot.sendMessage(
+        id,
+        "Не удалось найти это сообщение.",
+        menu
+      );
     }
 
     states.set(id, {
@@ -487,7 +526,7 @@ bot.on("callback_query", async (query) => {
 
     return bot.sendMessage(
       id,
-      "Напиши ответ. Он будет отправлен собеседнику.",
+      "Напиши ответ или отправь фото, видео, стикер либо кружок. ❤️",
       menu
     );
   }
